@@ -1,5 +1,6 @@
 package org.folio.template.util;
 
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.apache.commons.lang3.StringUtils;
 import org.folio.rest.jaxrs.model.Attachment;
@@ -204,7 +205,7 @@ class TemplateContextPreProcessorTest {
   @Test
   void shortTitleIsInjectedWhenTitleFitsWithinLimit() {
     LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
-      .withHeader("Title: {{item.shortTitle}}")
+      .withHeader("Title: {{item.titleShort}}")
       .withBody("Item: {{item.barcode}}");
 
     String shortEnoughTitle = "A short title";
@@ -217,7 +218,7 @@ class TemplateContextPreProcessorTest {
       .put("item", new JsonObject()
         .put("barcode", "11111")
         .put("title", shortEnoughTitle)
-        .put("shortTitle", shortEnoughTitle));
+        .put("titleShort", shortEnoughTitle));
 
     new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
     assertEquals(expectedJson, inputJson);
@@ -226,7 +227,7 @@ class TemplateContextPreProcessorTest {
   @Test
   void shortTitleIsTruncatedWithEllipsisWhenTitleExceedsLimit() {
     LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
-      .withHeader("Title: {{item.shortTitle}}")
+      .withHeader("Title: {{item.titleShort}}")
       .withBody("Item: {{item.barcode}}");
 
     String longTitle = "This is a very long title that exceeds the character limit";
@@ -236,9 +237,28 @@ class TemplateContextPreProcessorTest {
 
     new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
 
-    String shortTitle = inputJson.getJsonObject("item").getString("shortTitle");
+    String shortTitle = inputJson.getJsonObject("item").getString("titleShort");
     assertNotNull(shortTitle);
     assertEquals("This is a very long title\u2026", shortTitle);
+  }
+
+  @Test
+  void titleShortGetsEllipsisOnlyWhenTitleIsLongerThanTwentyFiveCharacters() {
+    LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
+      .withHeader("Title: {{item.titleShort}}")
+      .withBody("Item: {{item.barcode}}");
+
+    String exactlyAtLimit = "Twenty five characters ok";    // 25 characters
+    String oneOverLimit = "Twenty five characters ok!";     // 26 characters
+
+    JsonObject atLimit = new JsonObject().put("item", new JsonObject().put("title", exactlyAtLimit));
+    JsonObject overLimit = new JsonObject().put("item", new JsonObject().put("title", oneOverLimit));
+
+    new TemplateContextPreProcessor(template, atLimit, null).handleShortTitleToken();
+    new TemplateContextPreProcessor(template, overLimit, null).handleShortTitleToken();
+
+    assertEquals("Twenty five characters ok", atLimit.getJsonObject("item").getString("titleShort"));
+    assertEquals("Twenty five characters ok…", overLimit.getJsonObject("item").getString("titleShort"));
   }
 
   @Test
@@ -261,7 +281,7 @@ class TemplateContextPreProcessorTest {
   @Test
   void shortTitleIsNotInjectedWhenItemTitleIsMissing() {
     LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
-      .withHeader("Title: {{item.shortTitle}}")
+      .withHeader("Title: {{item.titleShort}}")
       .withBody("Item: {{item.barcode}}");
 
     JsonObject inputJson = new JsonObject()
@@ -277,7 +297,7 @@ class TemplateContextPreProcessorTest {
   @Test
   void shortTitleIsNotInjectedWhenItemTitleIsBlank() {
     LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
-      .withHeader("Title: {{item.shortTitle}}")
+      .withHeader("Title: {{item.titleShort}}")
       .withBody("Item: {{item.barcode}}");
 
     JsonObject inputJson = new JsonObject()
@@ -286,6 +306,93 @@ class TemplateContextPreProcessorTest {
         .put("barcode", "11111"));
 
     JsonObject expectedJson = inputJson.copy();
+
+    new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
+    assertEquals(expectedJson, inputJson);
+  }
+
+  /**
+   * mod-circulation sends check-out/check-in notices as {user, loans:[{item, loan}, ...]},
+   * so "item" lives inside every array element, not at the top level.
+   */
+  @Test
+  void titleShortIsInjectedIntoEveryItemOfLoansArray() {
+    LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
+      .withHeader("Notice")
+      .withBody("{{#loans}}{{item.titleShort}}{{/loans}}");
+
+    String longTitle = "Journal of Medicine & Medical Research";
+    String shortTitle = "Nature";
+    JsonObject inputJson = new JsonObject()
+      .put("user", new JsonObject().put("barcode", "u1"))
+      .put("loans", new JsonArray()
+        .add(new JsonObject()
+          .put("item", new JsonObject().put("title", longTitle))
+          .put("loan", new JsonObject().put("action", "checkedout")))
+        .add(new JsonObject()
+          .put("item", new JsonObject().put("title", shortTitle))
+          .put("loan", new JsonObject().put("action", "checkedout"))));
+
+    JsonObject expectedJson = new JsonObject()
+      .put("user", new JsonObject().put("barcode", "u1"))
+      .put("loans", new JsonArray()
+        .add(new JsonObject()
+          .put("item", new JsonObject()
+            .put("title", longTitle)
+            .put("titleShort", "Journal of Medicine & Med…"))
+          .put("loan", new JsonObject().put("action", "checkedout")))
+        .add(new JsonObject()
+          .put("item", new JsonObject()
+            .put("title", shortTitle)
+            .put("titleShort", "Nature"))
+          .put("loan", new JsonObject().put("action", "checkedout"))));
+
+    new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
+    assertEquals(expectedJson, inputJson);
+  }
+
+  /**
+   * Fee/fine notices group their items under "feeCharges" instead of "loans". The
+   * enrichment must not depend on the name of the group.
+   */
+  @Test
+  void titleShortIsInjectedForItemsInAnyNestedGroup() {
+    LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
+      .withHeader("Notice")
+      .withBody("{{#feeCharges}}{{item.titleShort}}{{/feeCharges}}");
+
+    JsonObject inputJson = new JsonObject()
+      .put("feeCharges", new JsonArray()
+        .add(new JsonObject()
+          .put("item", new JsonObject().put("title", "This is a very long title that exceeds the limit"))
+          .put("feeCharge", new JsonObject().put("amount", "5.00"))));
+
+    new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
+
+    String titleShort = inputJson.getJsonArray("feeCharges").getJsonObject(0)
+      .getJsonObject("item").getString("titleShort");
+    assertEquals("This is a very long title…", titleShort);
+  }
+
+  @Test
+  void titleShortIsOnlyInjectedForLoansWhoseItemHasNonBlankTitle() {
+    LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
+      .withHeader("Notice")
+      .withBody("{{#loans}}{{item.titleShort}}{{/loans}}");
+
+    JsonObject inputJson = new JsonObject()
+      .put("loans", new JsonArray()
+        .add(new JsonObject().put("item", new JsonObject().put("title", "  ")))
+        .add(new JsonObject().put("item", new JsonObject().put("barcode", "no-title")))
+        .add(new JsonObject().put("item", new JsonObject().put("title", "Valid"))));
+
+    JsonObject expectedJson = new JsonObject()
+      .put("loans", new JsonArray()
+        .add(new JsonObject().put("item", new JsonObject().put("title", "  ")))
+        .add(new JsonObject().put("item", new JsonObject().put("barcode", "no-title")))
+        .add(new JsonObject().put("item", new JsonObject()
+          .put("title", "Valid")
+          .put("titleShort", "Valid"))));
 
     new TemplateContextPreProcessor(template, inputJson, null).handleShortTitleToken();
     assertEquals(expectedJson, inputJson);
