@@ -42,6 +42,7 @@ class TemplateServiceImplTest {
 
   private static final String LANG = "en";
   private static final String FORMAT = "text/html";
+  private static final String TEXT_PLAIN = "text/plain";
 
   private TemplateServiceImpl newServiceWithMocks(Vertx vertx, TemplateDao dao, SettingsClient settings)
     throws Exception {
@@ -202,6 +203,40 @@ class TemplateServiceImplTest {
 
     service.processTemplate(req).onComplete(ctx.succeeding(result -> ctx.verify(() -> {
       assertEquals("Y", result.getResult().getBody());
+      ctx.completeNow();
+    })));
+  }
+
+  @Test
+  void processTemplateWithPlainTextOutputDoesNotHtmlEscapeValues(Vertx vertx, VertxTestContext ctx)
+    throws Exception {
+    String address = "template-resolver.mustache.test";
+    new ServiceBinder(vertx).setAddress(address).register(TemplateResolver.class, new MustacheTemplateResolver());
+    vertx.sharedData().<String, String>getLocalMap(TemplateEngineHelper.TEMPLATE_RESOLVERS_LOCAL_MAP)
+      .put("mustache", address);
+
+    TemplateDao dao = mock(TemplateDao.class);
+    SettingsClient settings = mock(SettingsClient.class);
+
+    Template template = template("mustache", new LocalizedTemplatesProperty()
+      .withHeader("{{user.lastName}}")
+      .withBody("Full: {{#loans}}{{item.title}}{{/loans}}"))
+      .withOutputFormats(List.of(TEXT_PLAIN));
+    when(dao.getTemplateById(template.getId())).thenReturn(Future.succeededFuture(Optional.of(template)));
+    when(settings.lookupLocaleSetting()).thenReturn(Future.succeededFuture(new LocaleSettings("en-US", "UTC")));
+
+    TemplateServiceImpl service = newServiceWithMocks(vertx, dao, settings);
+
+    TemplateProcessingRequest req = request(template.getId())
+      .withOutputFormat(TEXT_PLAIN)
+      .withContext(new Context()
+        .withAdditionalProperty("user", new JsonObject().put("lastName", "O'Brien <Jr>"))
+        .withAdditionalProperty("loans", new JsonArray().add(new JsonObject()
+          .put("item", new JsonObject().put("title", "Journal of Medicine & Medical Research")))));
+
+    service.processTemplate(req).onComplete(ctx.succeeding(result -> ctx.verify(() -> {
+      assertEquals("O'Brien <Jr>", result.getResult().getHeader());
+      assertEquals("Full: Journal of Medicine & Medical Research", result.getResult().getBody());
       ctx.completeNow();
     })));
   }

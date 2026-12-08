@@ -40,7 +40,7 @@ import com.github.jknack.handlebars.Template;
 public enum ModuleHelpers implements Helper<Object> {
 
   /**
-   * HTML-escapes the value and replaces each CRLF/CR/LF line break with {@code <br>}, to preserve
+   * Escapes the value and replaces each CRLF/CR/LF line break with {@code <br>}, to preserve
    * multi-line text in HTML output. Usage:
    *
    * <pre>{@code
@@ -50,12 +50,12 @@ public enum ModuleHelpers implements Helper<Object> {
   NL2BR("nl2br") {
     @Override
     public Object apply(final Object value, final Options options) {
-      return replaceLineBreaks(value, LINE_BREAK);
+      return replaceLineBreaks(value, LINE_BREAK, options);
     }
   },
 
   /**
-   * HTML-escapes the value and replaces each CRLF/CR/LF line break with the mandatory separator
+   * Escapes the value and replaces each CRLF/CR/LF line break with the mandatory separator
    * given as first parameter. The separator is taken verbatim from the template, so markup such
    * as {@code <br>} is not escaped. A missing separator fails the render, which the caller reports
    * as a client error. Usage:
@@ -71,7 +71,7 @@ public enum ModuleHelpers implements Helper<Object> {
       if (separator == null) {
         throw new IllegalArgumentException("nl2sep requires a separator, e.g. {{nl2sep value \", \"}}");
       }
-      return replaceLineBreaks(value, separator.toString());
+      return replaceLineBreaks(value, separator.toString(), options);
     }
   },
 
@@ -269,18 +269,19 @@ public enum ModuleHelpers implements Helper<Object> {
   }
 
   /**
-   * HTML-escapes the value and replaces every CRLF/CR/LF line break with the separator, taken
+   * Escapes the value and replaces every CRLF/CR/LF line break with the separator, taken
    * literally (no regex replacement semantics).
    *
    * @param value The value, may be null.
    * @param separator The separator emitted unescaped.
+   * @param options The helper options; the value is escaped with their Handlebars escaping strategy.
    * @return The escaped value as SafeString, or an empty string for a null value.
    */
-  private static Object replaceLineBreaks(final Object value, final String separator) {
+  private static Object replaceLineBreaks(final Object value, final String separator, final Options options) {
     if (value == null) {
       return "";
     }
-    String escaped = Handlebars.Utils.escapeExpression(value.toString()).toString();
+    String escaped = options.handlebars.getEscapingStrategy().escape(value.toString()).toString();
     String joined = LINE_BREAK_PATTERN.matcher(escaped).replaceAll(Matcher.quoteReplacement(separator));
     return new Handlebars.SafeString(joined);
   }
