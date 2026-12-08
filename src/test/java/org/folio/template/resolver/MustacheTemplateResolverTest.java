@@ -33,7 +33,6 @@ class MustacheTemplateResolverTest {
     JsonObject context = new JsonObject().put("val", SPECIAL_CHARACTERS);
     JsonObject result = render("{{val}}", "{{val}} {{{val}}}", context, outputFormat);
     assertEquals("&lt;&gt;&amp;&quot;&#39;", result.getString("header"));
-    // triple mustache stays raw (barcode image tokens rely on this)
     assertEquals("&lt;&gt;&amp;&quot;&#39; " + SPECIAL_CHARACTERS, result.getString("body"));
   }
 
@@ -47,7 +46,6 @@ class MustacheTemplateResolverTest {
 
   @Test
   void plainTextOutputDoesNotEscapeValuesInsideSections() {
-    // Check-out notices group their items as {user, loans:[{item, loan}]}
     JsonObject context = new JsonObject().put("loans", new JsonArray()
       .add(new JsonObject().put("item", new JsonObject().put("title", "Journal of Medicine & Medical Research"))));
     JsonObject result = render("", "Full: {{#loans}}{{item.title}}{{/loans}}", context, "text/plain");
