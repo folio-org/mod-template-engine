@@ -16,8 +16,12 @@ class HandlebarsTemplateResolverTest {
   private final HandlebarsTemplateResolver resolver = new HandlebarsTemplateResolver();
 
   private String render(String body, JsonObject context) {
+    return render(body, context, "text/html");
+  }
+
+  private String render(String body, JsonObject context, String outputFormat) {
     Future<JsonObject> future = resolver.processTemplate(
-      new JsonObject().put("body", body), context, "text/html");
+      new JsonObject().put("body", body), context, outputFormat);
     assertTrue(future.succeeded(),
       () -> "render failed: " + (future.cause() == null ? "" : future.cause().getMessage()));
     return future.result().getString("body");
@@ -65,6 +69,20 @@ class HandlebarsTemplateResolverTest {
     assertEquals("&lt;&gt;&amp;&quot;&#x27;&#x60;&#x3D;", render("{{val}}", context));
     // triple-mustache emits raw (barcode tokens rely on this)
     assertEquals("<>&\"'`=", render("{{{val}}}", context));
+  }
+
+  @Test
+  void plainTextOutputDoesNotEscapeValues() {
+    JsonObject context = new JsonObject().put("val", "<>&\"'`=");
+    assertEquals("<>&\"'`=", render("{{val}}", context, "text/plain"));
+    assertEquals("<>&\"'`=", render("{{{val}}}", context, "text/plain"));
+  }
+
+  @Test
+  void lineBreakHelpersEscapeOnlyHtmlOutput() {
+    JsonObject context = new JsonObject().put("notes", "Smith & Sons\n<Main St>");
+    assertEquals("Smith &amp; Sons, &lt;Main St&gt;", render("{{nl2sep notes \", \"}}", context));
+    assertEquals("Smith & Sons, <Main St>", render("{{nl2sep notes \", \"}}", context, "text/plain"));
   }
 
   @Test

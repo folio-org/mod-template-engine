@@ -28,6 +28,11 @@ public final class TemplateEngineHelper {
   private TemplateEngineHelper() {
   }
 
+  /** Plain text output is sent as is, so its token values must not be HTML-escaped. */
+  public static boolean isPlainTextOutput(String outputFormat) {
+    return MediaType.TEXT_PLAIN.equalsIgnoreCase(outputFormat);
+  }
+
   public static Response mapExceptionToResponse(Throwable throwable) {
     LOG.debug("mapExceptionToResponse:: Mapping Exception to Response");
     if (throwable instanceof BadRequestException) {
