@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.template.resolver.helper.ModuleHelpers;
+import org.folio.template.util.TemplateEngineHelper;
 
 import com.github.jknack.handlebars.Context;
 import com.github.jknack.handlebars.EscapingStrategy;
@@ -25,24 +26,33 @@ public class HandlebarsTemplateResolver implements TemplateResolver {
   private static final Logger LOG = LogManager.getLogger("mod-template-engine");
 
   private final Handlebars handlebars;
+  private final Handlebars plainTextHandlebars;
 
   public HandlebarsTemplateResolver() {
-    // Single reusable instance. ConcurrentMapTemplateCache avoids recompiling stored
+    // One reusable instance per escaping mode. ConcurrentMapTemplateCache avoids recompiling stored
     // templates on every render (H4); the default NullTemplateCache would recompile on
     // the event-loop thread each time. Cache size is bounded by the set of stored templates.
     // Keep the default HTML escaping (a superset of Mustache - escapes & < > " ' plus
     // backtick and =); set it explicitly for clarity (H5). Missing tokens render as empty
     // string (lenient mode, matching Mustache).
-    this.handlebars = new Handlebars()
-      .with(EscapingStrategy.HTML_ENTITY)
+    this.handlebars = createHandlebars(EscapingStrategy.HTML_ENTITY);
+    // Plain text output is sent as is, so it is not escaped
+    this.plainTextHandlebars = createHandlebars(EscapingStrategy.NOOP);
+  }
+
+  private static Handlebars createHandlebars(EscapingStrategy escapingStrategy) {
+    Handlebars instance = new Handlebars()
+      .with(escapingStrategy)
       .with(new ConcurrentMapTemplateCache());
-    this.handlebars.registerHelpers(ConditionalHelpers.class);
-    ModuleHelpers.register(this.handlebars);
+    instance.registerHelpers(ConditionalHelpers.class);
+    ModuleHelpers.register(instance);
+    return instance;
   }
 
   @Override
   public Future<JsonObject> processTemplate(JsonObject templateContent, JsonObject context, String outputFormat) {
     LOG.debug("processTemplate:: Processing Template");
+    Handlebars engine = TemplateEngineHelper.isPlainTextOutput(outputFormat) ? plainTextHandlebars : handlebars;
     JsonObject result = new JsonObject();
     try {
       Map<String, Object> contextMap = Optional.of(context)
@@ -51,7 +61,7 @@ public class HandlebarsTemplateResolver implements TemplateResolver {
         .orElse(null);
       for (Map.Entry<String, Object> property : templateContent) {
         if (property.getValue() instanceof String) {
-          result.put(property.getKey(), processTemplateProperty(property.getValue().toString(), contextMap));
+          result.put(property.getKey(), processTemplateProperty(engine, property.getValue().toString(), contextMap));
         }
       }
       return Future.succeededFuture(result);
@@ -68,10 +78,11 @@ public class HandlebarsTemplateResolver implements TemplateResolver {
     }
   }
 
-  private String processTemplateProperty(String templateProperty, Map<String, Object> contextMap) throws java.io.IOException {
+  private String processTemplateProperty(Handlebars engine, String templateProperty, Map<String, Object> contextMap)
+    throws java.io.IOException {
     LOG.debug("processTemplateProperty:: Processing template property");
     Context context = Context.newContext(contextMap);
-    String processed = handlebars.compileInline(templateProperty).apply(context);
+    String processed = engine.compileInline(templateProperty).apply(context);
     LOG.info("processTemplateProperty:: Processed template property");
     return processed;
   }

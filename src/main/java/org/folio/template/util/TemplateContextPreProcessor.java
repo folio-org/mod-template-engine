@@ -34,7 +34,8 @@ public class TemplateContextPreProcessor {
   private static final String SUFFIX_IMAGE = "Image";
 
   private static final String ITEM_TITLE_KEY = "item.title";
-  private static final String ITEM_SHORT_TITLE_KEY = "item.shortTitle";
+  private static final String ITEM_TITLE_KEY_SUFFIX = "." + ITEM_TITLE_KEY;
+  private static final String ITEM_TITLE_SHORT_KEY = "item.titleShort";
   private static final int SHORT_TITLE_MAX_LENGTH = 25;
   private static final String ELLIPSIS = "\u2026";
 
@@ -81,19 +82,27 @@ public class TemplateContextPreProcessor {
 
   void handleShortTitleToken() {
     LOG.debug("handleShortTitleToken:: Handling short title token");
-    if (!templateTokens.contains(ITEM_SHORT_TITLE_KEY)) {
+    if (!templateTokens.contains(ITEM_TITLE_SHORT_KEY)) {
       return;
     }
-    Map<String, Object> contextMap = getContextMap();
-    Object titleObj = contextMap.get(ITEM_TITLE_KEY);
-    if (!objectIsNonBlankString(titleObj)) {
-      return;
-    }
-    String fullTitle = (String) titleObj;
-    String shortTitle = fullTitle.length() <= SHORT_TITLE_MAX_LENGTH
+    // "item" is at the top level for single notices, but nested in each element of a group
+    // such as "loans[0].item" for check-out/check-in notices, so every item title is visited.
+    getContextMap().forEach((key, value) -> {
+      if (isItemTitleKey(key) && objectIsNonBlankString(value)) {
+        String prefix = key.substring(0, key.length() - ITEM_TITLE_KEY.length());
+        jsonParser.setValueAt(prefix + ITEM_TITLE_SHORT_KEY, shortenTitle((String) value));
+      }
+    });
+  }
+
+  private static boolean isItemTitleKey(String key) {
+    return key.equals(ITEM_TITLE_KEY) || key.endsWith(ITEM_TITLE_KEY_SUFFIX);
+  }
+
+  private static String shortenTitle(String fullTitle) {
+    return fullTitle.length() <= SHORT_TITLE_MAX_LENGTH
       ? fullTitle
       : fullTitle.substring(0, SHORT_TITLE_MAX_LENGTH) + ELLIPSIS;
-    jsonParser.setValueAt(ITEM_SHORT_TITLE_KEY, shortTitle);
   }
 
   void handleBarcodeImageTokens() {

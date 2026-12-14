@@ -31,6 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
 import io.vertx.serviceproxy.ServiceBinder;
@@ -40,6 +42,7 @@ class TemplateServiceImplTest {
 
   private static final String LANG = "en";
   private static final String FORMAT = "text/html";
+  private static final String TEXT_PLAIN = "text/plain";
 
   private TemplateServiceImpl newServiceWithMocks(Vertx vertx, TemplateDao dao, SettingsClient settings)
     throws Exception {
@@ -142,6 +145,41 @@ class TemplateServiceImplTest {
   }
 
   @Test
+  void processTemplateRendersTitleShortForEveryLoanInLoansArray(Vertx vertx, VertxTestContext ctx)
+    throws Exception {
+    String address = "template-resolver.mustache.test";
+    new ServiceBinder(vertx).setAddress(address).register(TemplateResolver.class, new MustacheTemplateResolver());
+    vertx.sharedData().<String, String>getLocalMap(TemplateEngineHelper.TEMPLATE_RESOLVERS_LOCAL_MAP)
+      .put("mustache", address);
+
+    TemplateDao dao = mock(TemplateDao.class);
+    SettingsClient settings = mock(SettingsClient.class);
+
+    Template template = template("mustache", new LocalizedTemplatesProperty()
+      .withHeader("Short: {{#loans}}{{item.titleShort}};{{/loans}}")
+      .withBody("Short: {{#loans}}{{item.titleShort}}{{/loans}} | Full: {{#loans}}{{item.title}};{{/loans}}"));
+    when(dao.getTemplateById(template.getId())).thenReturn(Future.succeededFuture(Optional.of(template)));
+    when(settings.lookupLocaleSetting()).thenReturn(Future.succeededFuture(new LocaleSettings("en-US", "UTC")));
+
+    TemplateServiceImpl service = newServiceWithMocks(vertx, dao, settings);
+
+    JsonObject loan1 = new JsonObject().put("item", new JsonObject()
+      .put("title", "Journal of Medicine and Medical Research"));
+    JsonObject loan2 = new JsonObject().put("item", new JsonObject().put("title", "Nature"));
+    TemplateProcessingRequest req = request(template.getId())
+      .withContext(new Context()
+        .withAdditionalProperty("user", new JsonObject().put("barcode", "u1"))
+        .withAdditionalProperty("loans", new JsonArray().add(loan1).add(loan2)));
+
+    service.processTemplate(req).onComplete(ctx.succeeding(result -> ctx.verify(() -> {
+      assertEquals("Short: Journal of Medicine and M…;Nature;", result.getResult().getHeader());
+      assertEquals("Short: Journal of Medicine and M…Nature | Full: "
+        + "Journal of Medicine and Medical Research;Nature;", result.getResult().getBody());
+      ctx.completeNow();
+    })));
+  }
+
+  @Test
   void processTemplateWithHandlebarsResolverRendersHandlebarsSyntax(Vertx vertx, VertxTestContext ctx)
     throws Exception {
     // {{else}} is Handlebars-only, so rendering "Y" proves the Handlebars engine was used.
@@ -165,6 +203,40 @@ class TemplateServiceImplTest {
 
     service.processTemplate(req).onComplete(ctx.succeeding(result -> ctx.verify(() -> {
       assertEquals("Y", result.getResult().getBody());
+      ctx.completeNow();
+    })));
+  }
+
+  @Test
+  void processTemplateWithPlainTextOutputDoesNotHtmlEscapeValues(Vertx vertx, VertxTestContext ctx)
+    throws Exception {
+    String address = "template-resolver.mustache.test";
+    new ServiceBinder(vertx).setAddress(address).register(TemplateResolver.class, new MustacheTemplateResolver());
+    vertx.sharedData().<String, String>getLocalMap(TemplateEngineHelper.TEMPLATE_RESOLVERS_LOCAL_MAP)
+      .put("mustache", address);
+
+    TemplateDao dao = mock(TemplateDao.class);
+    SettingsClient settings = mock(SettingsClient.class);
+
+    Template template = template("mustache", new LocalizedTemplatesProperty()
+      .withHeader("{{user.lastName}}")
+      .withBody("Full: {{#loans}}{{item.title}}{{/loans}}"))
+      .withOutputFormats(List.of(TEXT_PLAIN));
+    when(dao.getTemplateById(template.getId())).thenReturn(Future.succeededFuture(Optional.of(template)));
+    when(settings.lookupLocaleSetting()).thenReturn(Future.succeededFuture(new LocaleSettings("en-US", "UTC")));
+
+    TemplateServiceImpl service = newServiceWithMocks(vertx, dao, settings);
+
+    TemplateProcessingRequest req = request(template.getId())
+      .withOutputFormat(TEXT_PLAIN)
+      .withContext(new Context()
+        .withAdditionalProperty("user", new JsonObject().put("lastName", "O'Brien <Jr>"))
+        .withAdditionalProperty("loans", new JsonArray().add(new JsonObject()
+          .put("item", new JsonObject().put("title", "Journal of Medicine & Medical Research")))));
+
+    service.processTemplate(req).onComplete(ctx.succeeding(result -> ctx.verify(() -> {
+      assertEquals("O'Brien <Jr>", result.getResult().getHeader());
+      assertEquals("Full: Journal of Medicine & Medical Research", result.getResult().getBody());
       ctx.completeNow();
     })));
   }
