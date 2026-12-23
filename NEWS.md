@@ -14,6 +14,7 @@
 * Return HTTP 400 when processing a stored template with an unsupported resolver, and avoid an NPE for templates without a body ([MODTEMPENG-136](https://folio-org.atlassian.net/browse/MODTEMPENG-136))
 * Fix `item.titleShort` token rendering empty in sent notices ([MODTEMPENG-141](https://folio-org.atlassian.net/browse/MODTEMPENG-141))
 * Do not HTML-escape token values in `text/plain` output, so `&` is no longer sent as `&amp;` ([MODTEMPENG-142](https://folio-org.atlassian.net/browse/MODTEMPENG-142))
+* Use the JRE's time zone rules to fix incorrect due dates and times in Vancouver patron notices ([MODTEMPENG-145](https://folio-org.atlassian.net/browse/MODTEMPENG-145))
 
 ### Dependencies
 * Add `handlebars` `4.4.0`
