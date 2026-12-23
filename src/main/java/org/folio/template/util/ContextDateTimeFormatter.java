@@ -76,7 +76,8 @@ public class ContextDateTimeFormatter {
 
   private static DateFormat getDateFormat(int dateStyle, int timeStyle, String languageTag, String zoneId) {
     LOG.debug("getDateFormat:: Retrieving date format with date style {} and time style {} for language tag {} and zone ID {}", dateStyle, timeStyle, languageTag, zoneId );
-    TimeZone timeZone = TimeZone.getTimeZone(zoneId);
+    // Use the JRE's time zone rules so notices stay in sync with circulation.
+    TimeZone timeZone = TimeZone.getTimeZone(zoneId, TimeZone.TIMEZONE_JDK);
     Locale locale = Locale.forLanguageTag(languageTag);
     DateFormat dateFormat = DateFormat.getDateTimeInstance(dateStyle, timeStyle, locale);
     dateFormat.setTimeZone(timeZone);
