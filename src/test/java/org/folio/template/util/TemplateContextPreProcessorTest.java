@@ -5,8 +5,12 @@ import io.vertx.core.json.JsonObject;
 import org.apache.commons.lang3.StringUtils;
 import org.folio.rest.jaxrs.model.Attachment;
 import org.folio.rest.jaxrs.model.LocalizedTemplatesProperty;
+import org.folio.template.client.LocaleSettings;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
 
@@ -55,6 +59,24 @@ class TemplateContextPreProcessorTest {
 
     new TemplateContextPreProcessor(template, inputJson, null).enrichContextWithDateTimes();
     assertEquals(expectedJson, inputJson);
+  }
+
+  @Test
+  void loanDueDateAndTimeFollowJreTimeZoneRulesForVancouver() {
+    // Vancouver stayed at UTC-7 in November 2026. The old rules put this loan on the previous day.
+    String dueDate = "2026-12-21T07:30:00Z";
+    LocaleSettings settings = new LocaleSettings("en-GB", "America/Vancouver");
+    LocalizedTemplatesProperty template = new LocalizedTemplatesProperty()
+      .withHeader("Check out")
+      .withBody("{{loan.dueDate}} {{loan.dueDateTime}}");
+    JsonObject context = new JsonObject().put("loan", new JsonObject().put("dueDate", dueDate));
+
+    new TemplateContextPreProcessor(template, context, settings).process();
+
+    var localDueDate = Instant.parse(dueDate).atZone(ZoneId.of(settings.getTimeZoneId()));
+    JsonObject loan = context.getJsonObject("loan");
+    assertEquals(localDueDate.format(DateTimeFormatter.ofPattern("dd/MM/uuuu")), loan.getString("dueDate"));
+    assertEquals(localDueDate.format(DateTimeFormatter.ofPattern("dd/MM/uuuu, HH:mm")), loan.getString("dueDateTime"));
   }
 
   @Test
