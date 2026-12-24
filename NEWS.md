@@ -1,3 +1,6 @@
+## 2026-12-24 v1.22.3
+* Fix pom.xml inconsistency for java version (MODTEMPENG-143)
+
 ## 2026-02-17 v1.22.2
 * Add SQL to fix {{dateTime}} placeholders in existing templates (MODTEMPENG-127)
 
